@@ -6,6 +6,8 @@ from typing import Any, Optional
 
 DAY_NAMES = [x.lower() for x in [*calendar.day_name[6:], *calendar.day_name[:6]]]
 DAY_ABBRS = [x.lower() for x in [*calendar.day_abbr[6:], *calendar.day_abbr[:6]]]
+MONTH_NAMES = [x.lower() for x in calendar.month_name[1:]]
+MONTH_ABBRS = [x.lower() for x in calendar.month_abbr[1:]]
 # Choice tuples, mainly designed to use with Django
 MINUTE_CHOICES = [(str(x), str(x)) for x in range(0, 60)]
 HOUR_CHOICES = [(str(x), str(x)) for x in range(0, 24)]
@@ -14,14 +16,18 @@ MONTH_CHOICES = [(str(x), calendar.month_name[x]) for x in range(1, 13)]
 DOW_CHOICES = [(str(i), day_name) for i, day_name in enumerate(DAY_NAMES)]
 
 
-def _to_int(value: Any, allow_daynames: bool = False) -> int:
+def _to_int(
+    value: Any, allow_daynames: bool = False, allow_monthnames: bool = False
+) -> int:
     """
     Converts a value to an integer.
     If allow_daynames is True, it will convert day of week to an integer 0 through 6.
+    If allow_monthnames is True, it will convert month to an integer 1 through 12.
 
     @input:
         value = value to convert to integer
         allow_daynames = True, to allow values like Mon or Monday
+        allow_monthnames = True, to allow values like Jan or January
     @output: value as an integer
     """
 
@@ -34,11 +40,21 @@ def _to_int(value: Any, allow_daynames: bool = False) -> int:
     if isinstance(value, str) and allow_daynames and value.lower() in DAY_ABBRS:
         return DAY_ABBRS.index(value.lower())
 
+    if isinstance(value, str) and allow_monthnames and value.lower() in MONTH_NAMES:
+        return MONTH_NAMES.index(value.lower()) + 1
+
+    if isinstance(value, str) and allow_monthnames and value.lower() in MONTH_ABBRS:
+        return MONTH_ABBRS.index(value.lower()) + 1
+
     raise ValueError("Failed to parse string to integer")
 
 
 def _parse_arg(
-    value: str, target: int, allow_daynames: bool = False, min_value: int = 0
+    value: str,
+    target: int,
+    allow_daynames: bool = False,
+    min_value: int = 0,
+    allow_monthnames: bool = False,
 ) -> bool:
     """
     Parses a given value and checks if it matches the provided target.
@@ -48,6 +64,7 @@ def _parse_arg(
         value = value to parse and check
         target = target value to compare with
         allow_daynames = True, to allow values like Mon or Monday
+        allow_monthnames = True, to allow values like Jan or January
         min_value = smallest value the field accepts, used as the
                     starting point for step values like */2
     @output: True if the value matches the target, False otherwise
@@ -59,11 +76,20 @@ def _parse_arg(
         return True
 
     values = filter(None, [x.strip() for x in value.split(",")])
+    # In cron, Sunday is both 0 and 7.
+    targets = (target, 7) if allow_daynames and target == 0 else (target,)
 
     for _value in values:
         try:
             # First, try a direct comparison
-            if _to_int(_value, allow_daynames=allow_daynames) == target:
+            if (
+                _to_int(
+                    _value,
+                    allow_daynames=allow_daynames,
+                    allow_monthnames=allow_monthnames,
+                )
+                in targets
+            ):
                 return True
         except ValueError:
             pass
@@ -74,9 +100,17 @@ def _parse_arg(
                 # Allow divider in values, see issue #14
                 try:
                     start, tmp = [x.strip() for x in _value.split("-")]
-                    start_int = _to_int(start)
+                    start_int = _to_int(
+                        start,
+                        allow_daynames=allow_daynames,
+                        allow_monthnames=allow_monthnames,
+                    )
                     end, step = [
-                        _to_int(x.strip(), allow_daynames=allow_daynames)
+                        _to_int(
+                            x.strip(),
+                            allow_daynames=allow_daynames,
+                            allow_monthnames=allow_monthnames,
+                        )
                         for x in tmp.split("/")
                     ]
                 except ValueError:
@@ -84,19 +118,26 @@ def _parse_arg(
             else:
                 try:
                     start_int, end = [
-                        _to_int(x.strip(), allow_daynames=allow_daynames)
+                        _to_int(
+                            x.strip(),
+                            allow_daynames=allow_daynames,
+                            allow_monthnames=allow_monthnames,
+                        )
                         for x in _value.split("-")
                     ]
                 except ValueError:
                     continue
 
             # If target value is in the range, it matches
-            if target in range(start_int, end + 1, step):
+            if any(t in range(start_int, end + 1, step) for t in targets):
                 return True
 
             # Special cases, where the day names are more or less incorrectly set...
+            # e.g. fri-sun wraps around the end of the week. Keep checking
+            # any remaining list values if this range does not match.
             if allow_daynames and start_int > end:
-                return target in range(start_int, end + 6 + 1)
+                if any(t in range(start_int, end + 7 + 1, step) for t in targets):
+                    return True
 
         if "/" in _value:
             v, interval = [x.strip() for x in _value.split("/")]
@@ -127,9 +168,11 @@ def is_now(s: str, dt: Optional[datetime] = None) -> bool:
     minute, hour, dom, month, dow = [x.strip() for x in s.split(" ")]
     weekday = dt.isoweekday()
 
-    # Special case if both of the 'day' -fields are set -> allow either one to match
+    # Special case if both of the 'day' -fields are restricted (i.e. are not
+    # "*") -> allow either one to match. A step like "*/2" is restricted,
+    # even though it contains an asterisk.
     # See: https://github.com/kipe/pycron/issues/29
-    if "*" not in dom and "*" not in dow:
+    if dom != "*" and dow != "*":
         day_rule = _parse_arg(dom, dt.day, min_value=1) or _parse_arg(
             dow, 0 if weekday == 7 else weekday, True
         )
@@ -141,7 +184,7 @@ def is_now(s: str, dt: Optional[datetime] = None) -> bool:
     return (
         _parse_arg(minute, dt.minute)
         and _parse_arg(hour, dt.hour)
-        and _parse_arg(month, dt.month, min_value=1)
+        and _parse_arg(month, dt.month, min_value=1, allow_monthnames=True)
         and day_rule
     )
 

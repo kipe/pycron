@@ -59,3 +59,19 @@ class DOWTestCase(unittest.TestCase):
         run(arrow.get(now))
         run(udatetime.from_string(now.isoformat()))
         run(Delorean(datetime=now, timezone="UTC").datetime)
+
+
+class SundaySevenTestCase(unittest.TestCase):
+    def test_sunday_is_zero_and_seven(self):
+        sunday = datetime(2026, 1, 18, 0, 0)
+        monday = datetime(2026, 1, 19, 0, 0)
+        assert pycron.is_now("* * * * 0", sunday)
+        assert pycron.is_now("* * * * 7", sunday)
+        assert pycron.is_now("* * * * 5-7", sunday)
+        assert pycron.is_now("* * * * 1-7", sunday)
+        assert pycron.is_now("* * * * fri-sun", sunday)
+        assert pycron.is_now("* * * * 7", monday) is False
+
+    def test_wrapping_range_in_list(self):
+        wednesday = datetime(2015, 6, 17, 16, 7)
+        assert pycron.is_now("* * * * fri-sun,wed", wednesday)

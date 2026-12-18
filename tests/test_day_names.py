@@ -42,11 +42,17 @@ class DayNamesTestCase(unittest.TestCase):
             assert pycron.is_now("* * * * fri-wed", now) is False
             assert pycron.is_now("* * * * friday-wednesday", now) is False
 
-            # Test day matching for dividers
-            assert pycron.is_now("* * * * monday-sunday/3", now) is False
-            assert pycron.is_now("* * * * mon-sun/3", now) is False
-            assert pycron.is_now("* * * * tuesday-sunday/2", now) is False
-            assert pycron.is_now("* * * * tue-sun/2", now) is False
+            # Test day matching for dividers. A range starting with a day
+            # name used to never match at all, so these all returned False.
+            # monday-sunday/3 is Mon/Thu/Sun and tuesday-sunday/2 is
+            # Tue/Thu/Sat, so both match on Thursday.
+            assert pycron.is_now("* * * * monday-sunday/3", now)
+            assert pycron.is_now("* * * * mon-sun/3", now)
+            assert pycron.is_now("* * * * tuesday-sunday/2", now)
+            assert pycron.is_now("* * * * tue-sun/2", now)
+            # mon-fri/2 is Mon/Wed/Fri, so it does not match on Thursday.
+            assert pycron.is_now("* * * * mon-fri/2", now) is False
+            assert pycron.is_now("* * * * monday-friday/2", now) is False
 
             # Test capitalised names
             assert pycron.is_now("* * * * THU", now)
