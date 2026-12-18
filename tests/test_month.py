@@ -39,3 +39,16 @@ class MonthTestCase(unittest.TestCase):
         assert pycron.is_now("* * * */3 *", datetime(2015, 7, 18, 16, 7))
         assert pycron.is_now("* * * */3 *", datetime(2015, 6, 18, 16, 7)) is False
         assert pycron.is_now("* * * 1-12/3 *", datetime(2015, 4, 18, 16, 7))
+
+
+class MonthNamesTestCase(unittest.TestCase):
+    def test_month_names(self):
+        january = datetime(2026, 1, 15, 12, 0)
+        assert pycron.is_now("* * * JAN *", january)
+        assert pycron.is_now("* * * Jan *", january)
+        assert pycron.is_now("* * * january *", january)
+        assert pycron.is_now("* * * JAN-MAR *", january)
+        assert pycron.is_now("* * * jan,apr *", january)
+        assert pycron.is_now("* * * jan-jun/2 *", january)
+        assert pycron.is_now("* * * FEB *", january) is False
+        assert pycron.is_now("* * * feb-jun/2 *", january) is False
